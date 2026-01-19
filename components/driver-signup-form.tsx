@@ -87,7 +87,7 @@ export const DriverSignupForm = ({ onBack }: DriverSignupProps) => {
       setSuccess(true)
 
       setTimeout(() => {
-        window.location.href = "/dashboard"; // Paksa refresh ke dashboard
+        window.location.href = "/"; 
       }, 2000)
       
       // Aplikasi akan otomatis memuat Dashboard karena status isRegistered di Web3Provider berubah

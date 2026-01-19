@@ -1,30 +1,71 @@
 "use client"
 
+import { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { useWeb3 } from "@/components/web3-provider"
-import { useTransactions } from "@/components/transaction-state" // Mengambil data riwayat riil
-import { Wallet, Mail, Phone, Car, LogOut, ExternalLink, ShieldCheck, Hash } from "lucide-react"
+import { Wallet, Mail, Phone, Car, LogOut, ExternalLink, ShieldCheck, Hash, MapPin, Clock, Loader2 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 
+
 export const ProfilePage = () => {
-  // Integrasi dengan status blockchain dan fungsi logout Privy
-  const { account, userRole, driverProfile, passengerProfile, logout } = useWeb3()
-  const { transactions } = useTransactions()
+  const { account, userRole, driverProfile, passengerProfile, logout, contract, web3, isLoading } = useWeb3()
+  
+  const [blockchainHistory, setBlockchainHistory] = useState<any[]>([])
+  const [isFetching, setIsFetching] = useState(false)
 
-  const getEtherscanLink = (hash: string) => {
-    return `https://sepolia.etherscan.io/tx/${hash}`
-  }
+  // 1. FUNGSI: Mengambil Riwayat dari Blockchain & Detail Profil Lawan
+  const fetchRideHistory = useCallback(async () => {
+    if (!contract || !account || !web3) return
+    setIsFetching(true)
 
-  const formatDate = (timestamp: number) => {
-    return new Date(timestamp).toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    })
-  }
+    try {
+      const count = await contract.methods.rideCount().call()
+      const historyData = []
+
+      // Loop mundur untuk mendapatkan transaksi terbaru dahulu
+      for (let i = Number(count); i >= 1; i--) {
+        const ride = await contract.methods.rides(i).call()
+        
+        // Filter: Hanya ambil jika user terlibat dan statusnya 'Finished' (4)
+        const isParticipant = ride.passenger.toLowerCase() === account.toLowerCase() || 
+                              ride.driver.toLowerCase() === account.toLowerCase()
+        
+        if (isParticipant && Number(ride.status) === 4) {
+          let otherPartyName = "Unknown"
+          let otherPartyDetail = ""
+
+          // Jika saya Penumpang, cari info Driver
+          if (ride.passenger.toLowerCase() === account.toLowerCase()) {
+            const dData = await contract.methods.drivers(ride.driver).call()
+            otherPartyName = dData.name
+            otherPartyDetail = `${dData.vehicleType} - ${dData.plateNumber}`
+          } 
+          // Jika saya Driver, cari info Penumpang
+          else {
+            const pData = await contract.methods.passengers(ride.passenger).call()
+            otherPartyName = pData.name
+            otherPartyDetail = pData.phoneNumber
+          }
+
+          historyData.push({
+            ...ride,
+            otherPartyName,
+            otherPartyDetail
+          })
+        }
+      }
+      setBlockchainHistory(historyData)
+    } catch (err) {
+      console.error("Error fetching history:", err)
+    } finally {
+      setIsFetching(false)
+    }
+  }, [contract, account, web3])
+
+  useEffect(() => {
+    fetchRideHistory()
+  }, [fetchRideHistory])
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 pb-12">
@@ -38,7 +79,7 @@ export const ProfilePage = () => {
           onClick={logout} 
           variant="destructive" 
           size="sm" 
-          className="gap-2 w-fit bg-red-500/10 text-red-500 hover:bg-red-500/20 border-red-500/20"
+          className="gap-2 w-fit bg-red-500/10 text-red-500 hover:bg-red-500/20 border-red-500/20 rounded-xl h-10 px-4"
         >
           <LogOut className="w-4 h-4" />
           Disconnect Wallet
@@ -47,15 +88,15 @@ export const ProfilePage = () => {
 
       <div className="grid gap-6 md:grid-cols-3">
         {/* Profile Card */}
-        <Card className="md:col-span-2 glass border-border/50">
-          <CardHeader className="pb-4 border-b border-border/50">
+        <Card className="md:col-span-2 glass border-border/50 rounded-2xl overflow-hidden">
+          <CardHeader className="pb-4 border-b border-border/50 bg-primary/5">
             <div className="flex items-center justify-between">
               <CardTitle className="text-xl flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-primary" />
                 Identity Details
               </CardTitle>
-              <Badge variant={userRole === "driver" ? "default" : "secondary"} className="capitalize">
-                {userRole}
+              <Badge variant={userRole === "driver" ? "default" : "secondary"} className="capitalize px-3 py-1">
+                {userRole || "Guest"}
               </Badge>
             </div>
           </CardHeader>
@@ -63,40 +104,36 @@ export const ProfilePage = () => {
             {userRole === "driver" && driverProfile ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <p className="text-xs font-bold text-muted-foreground uppercase">Full Name</p>
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Full Name</p>
                   <p className="font-semibold text-lg">{driverProfile.name}</p>
                 </div>
-                {/* <div className="space-y-1">
-                  <p className="text-xs font-bold text-muted-foreground uppercase">Country ID</p>
-                  <p className="font-medium">{driverProfile.countryId}</p>
-                </div> */}
                 <div className="space-y-1">
-                  <p className="text-xs font-bold text-muted-foreground uppercase">Vehicle Details</p>
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Vehicle Details</p>
                   <div className="flex items-center gap-2 font-medium">
                     <Car className="w-4 h-4 text-primary" />
                     {driverProfile.vehicleType} — {driverProfile.plateNumber}
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <p className="text-xs font-bold text-muted-foreground uppercase">Base Fare</p>
-                  <p className="font-bold text-secondary">{driverProfile.fare} ETH / KM</p>
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Base Fare</p>
+                  <p className="font-bold text-secondary">{web3?.utils.fromWei(driverProfile.fare, "ether")} ETH / KM</p>
                 </div>
               </div>
             ) : passengerProfile ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <p className="text-xs font-bold text-muted-foreground uppercase">Full Name</p>
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Full Name</p>
                   <p className="font-semibold text-lg">{passengerProfile.name}</p>
                 </div>
                 <div className="space-y-1">
-                  <p className="text-xs font-bold text-muted-foreground uppercase">Contact Number</p>
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Contact Number</p>
                   <div className="flex items-center gap-2 font-medium">
                     <Phone className="w-4 h-4 text-muted-foreground" />
                     {passengerProfile.phoneNumber}
                   </div>
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <p className="text-xs font-bold text-muted-foreground uppercase">Email Address</p>
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Email Address</p>
                   <div className="flex items-center gap-2 font-medium">
                     <Mail className="w-4 h-4 text-muted-foreground" />
                     {passengerProfile.email}
@@ -105,77 +142,96 @@ export const ProfilePage = () => {
               </div>
             ) : (
               <div className="py-4 text-center text-muted-foreground italic">
-                No profile data found on-chain.
+                {isLoading ? <Loader2 className="animate-spin mx-auto" /> : "No profile data found on-chain."}
               </div>
             )}
           </CardContent>
         </Card>
 
         {/* Wallet Address Card */}
-        <Card className="glass border-border/50">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
+        <Card className="glass border-border/50 rounded-2xl overflow-hidden">
+          <CardHeader className="pb-4 bg-secondary/5">
+            <CardTitle className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
               Connected Wallet
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="p-3 rounded-lg bg-background/50 border border-border/50 break-all font-mono text-[10px] leading-relaxed">
+          <CardContent className="space-y-4 pt-4">
+            <div className="p-3 rounded-xl bg-background/50 border border-border/50 break-all font-mono text-[10px] leading-relaxed">
               {account}
             </div>
             <Button
               onClick={() => window.open(`https://sepolia.etherscan.io/address/${account}`, "_blank")}
               variant="outline"
-              className="w-full gap-2 text-xs"
+              className="w-full gap-2 text-xs rounded-xl h-10"
             >
               <ExternalLink className="w-3 h-3" />
-              View Address on Etherscan
+              View on Etherscan
             </Button>
           </CardContent>
         </Card>
       </div>
 
       {/* Transaction History Section */}
-      <Card className="glass border-border/50">
-        <CardHeader className="border-b border-border/50">
+      <Card className="glass border-border/50 rounded-2xl overflow-hidden">
+        <CardHeader className="border-b border-border/50 bg-background/30 flex flex-row items-center justify-between">
           <CardTitle className="flex items-center gap-2">
             <Hash className="w-5 h-5 text-secondary" />
-            Transaction History
+            Blockchain Ride History
           </CardTitle>
+          <Button variant="ghost" size="sm" onClick={fetchRideHistory} disabled={isFetching}>
+            {isFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clock className="w-4 h-4" />}
+          </Button>
         </CardHeader>
         <CardContent className="pt-6">
-          {transactions.length === 0 ? (
-            <div className="text-center py-12 space-y-2">
-              <p className="text-muted-foreground font-medium">No activity recorded yet.</p>
-              <p className="text-xs text-muted-foreground/60">Your interactions with the network will appear here.</p>
+          {blockchainHistory.length === 0 ? (
+            <div className="text-center py-12 space-y-2 opacity-50">
+              <p className="font-medium">No rides recorded yet.</p>
+              <p className="text-xs">Completed trips will be pulled from Sepolia automatically.</p>
             </div>
           ) : (
             <div className="space-y-4">
-              {transactions.map((tx, index) => (
+              {blockchainHistory.map((ride, index) => (
                 <div
                   key={index}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl bg-card border border-border/50 hover:border-secondary/40 transition-all gap-4"
+                  className="p-5 rounded-2xl bg-card border border-border/50 hover:border-primary/30 transition-all group shadow-sm"
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm capitalize">{tx.type.replace(/_/g, " ")}</span>
-                      <Badge variant="outline" className="text-[10px] h-5 bg-green-500/5 text-green-400 border-green-500/20">
-                        Confirmed
-                      </Badge>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-3 flex-1">
+                      <div className="flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-primary" />
+                        <span className="font-bold text-sm">{ride.pickup} → {ride.destination}</span>
+                        <Badge variant="outline" className="text-[9px] bg-green-500/5 text-green-500 border-green-500/20">
+                          FINISHED
+                        </Badge>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-1">
+                          <p className="text-[10px] uppercase font-bold opacity-50 tracking-wider">With</p>
+                          <p className="text-sm font-semibold">{ride.otherPartyName}</p>
+                          <p className="text-[10px] text-muted-foreground">{ride.otherPartyDetail}</p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[10px] uppercase font-bold opacity-50 tracking-wider">Fare Paid</p>
+                          <p className="text-sm font-bold text-secondary">
+                            {web3?.utils.fromWei(ride.price, "ether")} ETH
+                          </p>
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-xs text-muted-foreground">{formatDate(tx.timestamp)}</p>
+                    
+                    <div className="flex sm:flex-col gap-2">
+                      <Button
+                        onClick={() => window.open(`https://sepolia.etherscan.io/address/${process.env.NEXT_PUBLIC_CONTRACT_ADDRESS}`, "_blank")}
+                        variant="secondary"
+                        size="sm"
+                        className="gap-2 h-10 px-4 text-xs font-mono rounded-xl border border-border/50"
+                      >
+                        Ride #{ride.id}
+                        <ExternalLink className="w-3 h-3 opacity-50" />
+                      </Button>
+                    </div>
                   </div>
-                  
-                  {tx.hash && (
-                    <Button
-                      onClick={() => window.open(getEtherscanLink(tx.hash!), "_blank")}
-                      variant="secondary"
-                      size="sm"
-                      className="gap-2 h-9 px-4 text-xs font-mono bg-secondary/10 hover:bg-secondary/20 text-secondary border border-secondary/20"
-                    >
-                      {tx.hash.substring(0, 8)}...{tx.hash.substring(tx.hash.length - 4)}
-                      <ExternalLink className="w-3 h-3" />
-                    </Button>
-                  )}
                 </div>
               ))}
             </div>

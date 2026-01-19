@@ -11,12 +11,12 @@ import { AlertCircle, CheckCircle, Loader2, ArrowLeft } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 
 interface PassengerSignupProps {
-  onBack: () => void 
+  onBack: () => void // Menerima prop navigasi dari page.tsx
 }
 
 export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
-  // Ambil fungsi refreshState untuk memperbarui status isRegistered secara global
-  const { account, contract, refreshState } = useWeb3()
+  // Integrasi dengan Provider Blockchain dan Transaksi
+  const { account, contract } = useWeb3()
   const { addTransaction, updateTransaction } = useTransactions()
   
   const [isLoading, setIsLoading] = useState(false)
@@ -38,28 +38,28 @@ export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
     e.preventDefault()
     setError("")
 
-    // 1. Validasi Input
+    // Validasi data sesuai persyaratan pendaftaran
     if (!formData.name || !formData.countryId || !formData.phoneNumber || !formData.email) {
-      setError("Semua field wajib diisi untuk pendaftaran blockchain.")
+      setError("All fields are required for blockchain registration.")
       return
     }
 
     if (!contract || !account) {
-      setError("Koneksi Web3 gagal. Pastikan dompet terhubung.")
+      setError("Web3 connection failed. Please refresh.")
       return
     }
 
     setIsLoading(true)
     
-    // 2. Inisialisasi Notifikasi Transaksi
+    // Inisialisasi notifikasi transaksi
     const txId = addTransaction({
       type: "register_passenger",
       status: "pending",
-      message: "Mendaftarkan data penumpang ke Sepolia...",
+      message: "Registering passenger data on Sepolia...",
     })
 
     try {
-      // 3. PANGGILAN KONTRAK: Pastikan TIDAK mengirim 'value' (ETH) karena fungsi nonpayable
+      // PANGGILAN CONTRACT RIIL: Mengirim data ke blockchain
       const receipt = await contract.methods
         .registerPassenger(
           formData.name,
@@ -67,43 +67,33 @@ export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
           formData.phoneNumber,
           formData.email
         )
-        .send({ from: account }) // Hanya membayar Gas Fee
+        .send({ from: account })
 
-      // Update notifikasi transaksi
+      // Update transaksi dengan hash dari Etherscan
       updateTransaction(
         txId, 
         "success", 
-        "Pendaftaran berhasil dikonfirmasi!", 
+        "Registration confirmed on Etherscan!", 
         receipt.transactionHash
       )
       
       setSuccess(true)
 
-      // 4. SINKRONISASI STATE: Paksa provider untuk menarik data isRegistered terbaru
-      if (refreshState) {
-        await refreshState() 
-      }
-
-      // 5. REDIRECT: Kembali ke root agar page.tsx mengarahkan ke Dashboard yang benar
-      setTimeout(() => {
+       setTimeout(() => {
         window.location.href = "/" 
       }, 2000)
-
-    } catch (err: any) {
-      console.error("Signup error:", err)
-      // Jika error 'Likely to fail', biasanya karena user sudah terdaftar
-      const errorMessage = err.message?.includes("execution reverted") 
-        ? "Transaksi ditolak. Kemungkinan akun ini sudah terdaftar." 
-        : err.message || "Gagal melakukan pendaftaran blockchain"
       
-      setError(errorMessage)
-      updateTransaction(txId, "error", "Transaksi gagal atau ditolak")
+      // Aplikasi akan otomatis pindah ke Dashboard karena status isRegistered di Web3Provider berubah
+    } catch (err: any) {
+      setError(err.message || "Blockchain transaction failed")
+      updateTransaction(txId, "error", "Transaction failed or rejected")
       setIsLoading(false)
     }
   }
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background via-background to-slate-900 flex flex-col">
+      {/* Header Terintegrasi dengan Logo yang diperbesar */}
       <header className="glass border-b border-border sticky top-0 z-50">
         <div className="max-w-6xl mx-auto px-8 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
@@ -114,19 +104,19 @@ export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
               DriverChain
             </h1>
           </div>
-          <Button onClick={onBack} variant="ghost" size="sm" className="gap-2 text-muted-foreground hover:text-foreground">
+          <Button onClick={onBack} variant="ghost" size="sm" className="gap-2 text-muted-foreground">
             <ArrowLeft className="w-4 h-4" />
-            Ganti Peran
+            Change Role
           </Button>
         </div>
       </header>
 
       <main className="flex-1 flex items-center justify-center px-8 py-12">
         <div className="max-w-xl w-full">
-          <div className="glass p-10 rounded-2xl shadow-2xl border border-border/50 space-y-8 animate-in fade-in zoom-in duration-500">
+          <div className="glass p-10 rounded-2xl shadow-2xl border border-border/50 space-y-8">
             <div className="space-y-2 text-center">
-              <h2 className="text-3xl font-extrabold tracking-tight">Profil Penumpang</h2>
-              <p className="text-muted-foreground">Lengkapi identitas on-chain Anda untuk mulai perjalanan.</p>
+              <h2 className="text-3xl font-extrabold tracking-tight">Passenger Profile</h2>
+              <p className="text-muted-foreground">Complete your on-chain identity to start riding.</p>
             </div>
 
             {error && (
@@ -140,17 +130,17 @@ export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
               <Alert className="bg-green-500/10 border-green-500/30">
                 <CheckCircle className="h-4 w-4 text-green-500" />
                 <AlertDescription className="text-green-400 font-medium">
-                  Berhasil! Data Anda tercatat di Sepolia. Menuju dashboard...
+                  Success! Your data is recorded on Etherscan. Entering dashboard...
                 </AlertDescription>
               </Alert>
             )}
 
             <form onSubmit={handleSubmit} className="grid gap-6">
               <div className="space-y-2">
-                <Label htmlFor="name" className="text-xs font-bold uppercase tracking-widest opacity-70">Nama Lengkap</Label>
+                <Label htmlFor="name" className="text-xs font-bold uppercase tracking-widest opacity-70">Full Name</Label>
                 <Input
                   id="name"
-                  placeholder="Masukkan nama sesuai identitas"
+                  placeholder="Enter your legal name"
                   value={formData.name}
                   onChange={(e) => handleChange("name", e.target.value)}
                   disabled={isLoading || success}
@@ -159,10 +149,10 @@ export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="countryId" className="text-xs font-bold uppercase tracking-widest opacity-70">NIK / Nomor Paspor</Label>
+                <Label htmlFor="countryId" className="text-xs font-bold uppercase tracking-widest opacity-70">Country ID / Passport</Label>
                 <Input
                   id="countryId"
-                  placeholder="Nomor ID untuk verifikasi"
+                  placeholder="ID Number for verification"
                   value={formData.countryId}
                   onChange={(e) => handleChange("countryId", e.target.value)}
                   disabled={isLoading || success}
@@ -172,7 +162,7 @@ export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="phoneNumber" className="text-xs font-bold uppercase tracking-widest opacity-70">Nomor HP</Label>
+                  <Label htmlFor="phoneNumber" className="text-xs font-bold uppercase tracking-widest opacity-70">Phone</Label>
                   <Input
                     id="phoneNumber"
                     placeholder="+62..."
@@ -187,7 +177,7 @@ export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
                   <Input
                     id="email"
                     type="email"
-                    placeholder="nama@email.com"
+                    placeholder="name@email.com"
                     value={formData.email}
                     onChange={(e) => handleChange("email", e.target.value)}
                     disabled={isLoading || success}
@@ -197,21 +187,21 @@ export const PassengerSignupForm = ({ onBack }: PassengerSignupProps) => {
               </div>
 
               <div className="p-4 rounded-xl bg-secondary/5 border border-secondary/20 space-y-2">
-                <p className="text-[10px] font-bold text-secondary uppercase tracking-widest">Alamat Wallet Terhubung</p>
+                <p className="text-[10px] font-bold text-secondary uppercase tracking-widest">Linked Wallet Address</p>
                 <p className="text-xs font-mono text-muted-foreground truncate">{account}</p>
               </div>
 
               <Button
                 type="submit"
                 disabled={isLoading || success}
-                className="w-full h-14 text-lg font-bold bg-gradient-to-r from-secondary to-accent hover:shadow-lg hover:shadow-secondary/20 transition-all rounded-xl"
+                className="w-full h-14 text-lg font-bold bg-gradient-to-r from-secondary to-accent hover:shadow-lg hover:shadow-secondary/20 transition-all"
               >
                 {isLoading ? (
                   <span className="flex items-center gap-2">
-                    <Loader2 className="w-5 h-5 animate-spin" /> Menandatangani Transaksi...
+                    <Loader2 className="w-5 h-5 animate-spin" /> Signing Transaction...
                   </span>
                 ) : (
-                  "Buat Profil Digital"
+                  "Create Digital Profile"
                 )}
               </Button>
             </form>
