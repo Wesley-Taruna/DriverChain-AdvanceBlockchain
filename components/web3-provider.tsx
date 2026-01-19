@@ -355,6 +355,7 @@ const ABI: any[] = [
 // 2. KONFIGURASI ENV
 const CONTRACT_ADDRESS = (process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "").trim().replace(/['"]+/g, '');
 const INFURA_URL = (process.env.NEXT_PUBLIC_INFURA_URL || "").trim().replace(/['"]+/g, '');
+// ... (Bagian ABI dan KONFIGURASI ENV tetap sama seperti di file Anda)
 
 interface Web3ContextType {
   account: string | null
@@ -368,8 +369,8 @@ interface Web3ContextType {
   passengerProfile: any | null
   login: () => void
   logout: () => void
-  refreshState: () => Promise<void>; 
-  checkRegistration: (acc: string, con: any) => Promise<void>;
+  refreshState: () => Promise<void>
+  checkRegistration: (acc?: string, con?: any) => Promise<void>
 }
 
 const Web3Context = createContext<Web3ContextType | undefined>(undefined)
@@ -386,77 +387,81 @@ export function Web3Provider({ children }: { children: ReactNode }) {
   const [passengerProfile, setPassengerProfile] = useState<any | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
-  // 1. FUNGSI INTI: Bisa dipanggil saat inisialisasi maupun manual setelah Signup
-  // Ganti fungsi checkRegistration lama Anda dengan ini
-const checkRegistration = useCallback(async (targetAccount?: string, targetContract?: any) => {
-  // Gunakan parameter JIKA ADA, jika tidak ada gunakan dari state internal
-  const acc = targetAccount || user?.wallet?.address;
-  const con = targetContract || contract;
+  // Mengunci proses inisialisasi agar tidak terjadi infinite loop
+  const initializationRef = useRef(false)
 
-  if (!con || !acc) return;
-  
-  try {
-    const [dData, pData] = await Promise.all([
-      con.methods.drivers(acc).call().catch(() => null),
-      con.methods.passengers(acc).call().catch(() => null)
-    ]) as any[];
+  // 1. FUNGSI PENGECEKAN REGISTRASI (Dibuat independen)
+  const checkRegistration = useCallback(async (targetAccount?: string, targetContract?: any) => {
+    // Gunakan parameter jika ada, jika tidak gunakan state
+    const acc = targetAccount || user?.wallet?.address
+    const con = targetContract || contract
 
-    if (dData && dData.isRegistered) {
-      setIsRegistered(true)
-      setUserRole("driver")
-      setDriverProfile(dData)
-      setPassengerProfile(null) // Reset profile lawan
-    } else if (pData && pData.isRegistered) {
-      setIsRegistered(true)
-      setUserRole("passenger")
-      setPassengerProfile(pData)
-      setDriverProfile(null) // Reset profile lawan
-    } else {
-      setIsRegistered(false)
-      setUserRole(null)
-      setDriverProfile(null) // Pastikan bersih
-      setPassengerProfile(null) // Pastikan bersih
+    if (!con || !acc) return
+
+    try {
+      const [dData, pData] = await Promise.all([
+        con.methods.drivers(acc).call().catch(() => null),
+        con.methods.passengers(acc).call().catch(() => null)
+      ]) as any[]
+
+      if (dData && dData.isRegistered) {
+        setIsRegistered(true)
+        setUserRole("driver")
+        setDriverProfile(dData)
+        setPassengerProfile(null)
+      } else if (pData && pData.isRegistered) {
+        setIsRegistered(true)
+        setUserRole("passenger")
+        setPassengerProfile(pData)
+        setDriverProfile(null)
+      } else {
+        setIsRegistered(false)
+        setUserRole(null)
+        setDriverProfile(null)
+        setPassengerProfile(null)
+      }
+    } catch (err) {
+      console.error("Error verifying registration:", err)
     }
-  } catch (err) {
-    console.error("Error verifying registration status:", err)
-  }
-}, [user, contract]); // Tambahkan dependency agar selalu update
+  }, [user?.wallet?.address, contract])
 
-  // Di dalam fungsi Web3Provider...
+  // 2. FUNGSI INISIALISASI BLOCKCHAIN
+  const initBlockchain = useCallback(async () => {
+    // Guard: Berhenti jika syarat tidak terpenuhi atau sedang inisialisasi
+    if (!authenticated || wallets.length === 0 || initializationRef.current) return
 
-// Tambahkan useRef untuk memantau status inisialisasi secara instan
-const initializationRef = useRef(false);
+    initializationRef.current = true
+    setIsLoading(true)
 
-const initBlockchain = useCallback(async () => {
-  // GUARD: Berhenti jika sudah terautentikasi, wallet ada, tapi contract SUDAH ada atau SEDANG diproses
-  if (!authenticated || wallets.length === 0 || contract || initializationRef.current) return;
+    try {
+      const wallet = wallets[0]
+      const walletProvider = await wallet.getEthereumProvider()
+      const web3Instance = new Web3(walletProvider)
+      const contractInstance = new web3Instance.eth.Contract(ABI, CONTRACT_ADDRESS)
+      
+      setWeb3(web3Instance)
+      setContract(contractInstance)
 
-  initializationRef.current = true;
-  setIsLoading(true);
+      // Langsung cek registrasi dengan instance yang baru dibuat
+      await checkRegistration(wallet.address, contractInstance)
+    } catch (err) {
+      console.error("Blockchain Init Error:", err)
+      initializationRef.current = false
+    } finally {
+      setIsLoading(false)
+    }
+  }, [authenticated, wallets, checkRegistration])
 
-  try {
-    const wallet = wallets[0];
-    const walletProvider = await wallet.getEthereumProvider();
-    const web3Instance = new Web3(walletProvider);
-    const contractInstance = new web3Instance.eth.Contract(ABI, CONTRACT_ADDRESS);
-    
-    // Simpan instance ke state
-    setWeb3(web3Instance);
-    setContract(contractInstance);
-
-    // Langsung cek registrasi menggunakan instance lokal (bukan dari state 'contract')
-    await checkRegistration(wallet.address, contractInstance); 
-
-  } catch (err) {
-    console.error("Blockchain Init Error:", err);
-    initializationRef.current = false; // Buka kunci jika gagal
-  } finally {
-    setIsLoading(false);
-  }
-}, [authenticated, wallets, contract, checkRegistration]); // Masukkan dependencies dengan benar
+  // 3. EFFECT UNTUK TRIGGER AWAL
   useEffect(() => {
-    if (ready) initBlockchain()
-  }, [ready, initBlockchain])
+    if (ready) {
+      if (authenticated && !web3) {
+        initBlockchain()
+      } else if (!authenticated) {
+        setIsLoading(false)
+      }
+    }
+  }, [ready, authenticated, web3, initBlockchain])
 
   const handleLogout = async () => {
     await logout()
@@ -464,6 +469,9 @@ const initBlockchain = useCallback(async () => {
     setUserRole(null)
     setDriverProfile(null)
     setPassengerProfile(null)
+    setWeb3(null)
+    setContract(null)
+    initializationRef.current = false // Reset kunci saat logout
     setIsLoading(false)
   }
 
@@ -481,8 +489,9 @@ const initBlockchain = useCallback(async () => {
         passengerProfile,
         login,
         logout: handleLogout,
-		refreshState: initBlockchain,
-		checkRegistration: checkRegistration,
+        // refreshState sekarang memanggil pengecekan ulang data terbaru
+        refreshState: async () => { await checkRegistration() },
+        checkRegistration,
       }}
     >
       {children}
