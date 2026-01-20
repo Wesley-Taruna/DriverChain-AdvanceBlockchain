@@ -8,11 +8,10 @@ import { useWeb3 } from "@/components/web3-provider"
 import { useRideState } from "@/components/ride-state-manager"
 import { useToast } from "@/hooks/use-toast"
 import { PassengerRequestForm } from "@/components/passenger-request-form"
-import { MapPin, DollarSign, Loader2, RefreshCcw, CheckCircle2, XCircle } from "lucide-react"
+import { MapPin, DollarSign, Loader2, RefreshCcw, CheckCircle2, XCircle, CarFront, UserCheck } from "lucide-react"
 
 export const PassengerPortal = () => {
   const { account, contract, web3 } = useWeb3()
-  // PENTING: Destruktur cancelRide dari useRideState
   const { fundRide, confirmArrival, cancelRide, isLoading } = useRideState()
   const { toast } = useToast()
   
@@ -20,7 +19,7 @@ export const PassengerPortal = () => {
   const [history, setHistory] = useState<any[]>([])
   const [isFetching, setIsFetching] = useState(false)
 
-  // 1. FUNGSI: Mengambil data perjalanan dari Blockchain
+  // 1. FUNGSI: Mengambil data perjalanan & Detail Driver
   const fetchMyRides = useCallback(async () => {
     if (!contract || !account || !web3) return
     const isAutoRefresh = activeRide !== null
@@ -31,13 +30,21 @@ export const PassengerPortal = () => {
       const myRides = []
       let currentActive = null
 
-      // Iterasi mundur untuk mendapatkan pesanan terbaru
       for (let i = Number(count); i >= 1; i--) {
         const ride = await contract.methods.rides(i).call()
         if (ride.passenger.toLowerCase() === account.toLowerCase()) {
-          // Status 4 adalah Finished (Perjalanan Selesai)
           if (Number(ride.status) < 4) {
-            currentActive = ride
+            let enrichedRide = { ...ride }
+
+            // PENCARIAN SILANG: Ambil data Driver jika sudah Accepted (Status > 0)
+            if (ride.driver !== "0x0000000000000000000000000000000000000000") {
+              const dData = await contract.methods.drivers(ride.driver).call()
+              enrichedRide.driverName = dData.name
+              enrichedRide.plateNumber = dData.plateNumber
+              enrichedRide.vehicleType = dData.vehicleType
+            }
+            
+            currentActive = enrichedRide
           } else {
             myRides.push(ride)
           }
@@ -52,7 +59,6 @@ export const PassengerPortal = () => {
     }
   }, [contract, account, web3, activeRide])
 
-  // 2. AUTO-REFRESH: Cek status blockchain tiap 3 detik jika ada ride aktif
   useEffect(() => {
     fetchMyRides()
     if (activeRide) {
@@ -61,7 +67,6 @@ export const PassengerPortal = () => {
     }
   }, [activeRide, fetchMyRides])
 
-  // 3. FUNGSI ACTION
   const handlePayment = async () => {
     if (!activeRide) return
     try {
@@ -108,18 +113,16 @@ export const PassengerPortal = () => {
       </div>
 
       <div className="grid gap-8 lg:grid-cols-2">
-        {/* Kiri: Form Request */}
         <Card className="glass border-border/50 shadow-xl rounded-2xl">
           <CardHeader>
             <CardTitle>Request Ride</CardTitle>
-            <CardDescription>Step 1: Create Order on Sepolia</CardDescription>
+            <CardDescription>Create Order on Sepolia</CardDescription>
           </CardHeader>
           <CardContent>
             <PassengerRequestForm />
           </CardContent>
         </Card>
 
-        {/* Kanan: Status Perjalanan Aktif */}
         <Card className="glass border-border/50 shadow-xl bg-gradient-to-br from-card to-secondary/5 rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -145,9 +148,30 @@ export const PassengerPortal = () => {
                   </div>
                 </div>
 
-                {/* LOGIKA TOMBOL BERDASARKAN STATUS */}
-                
-                {/* Cancel Button: Hanya tampil jika belum Funded (Status 0 & 1) */}
+                {/* TAMPILAN INFORMASI DRIVER */}
+                {activeRide.driverName && (
+                  <div className="p-4 bg-primary/5 rounded-xl border border-primary/20 space-y-3 animate-in fade-in duration-500">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-primary/10 rounded-full">
+                        <UserCheck className="w-4 h-4 text-primary" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Driver Assigned</p>
+                        <p className="text-sm font-bold">{activeRide.driverName}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-secondary/10 rounded-full">
+                        <CarFront className="w-4 h-4 text-secondary" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Vehicle Info</p>
+                        <p className="text-sm font-semibold">{activeRide.vehicleType} — <span className="text-primary">{activeRide.plateNumber}</span></p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {Number(activeRide.status) < 2 && (
                   <Button 
                     variant="outline" 
@@ -160,21 +184,18 @@ export const PassengerPortal = () => {
                   </Button>
                 )}
 
-                {/* Status 0: Menunggu Driver */}
                 {Number(activeRide.status) === 0 && (
                   <div className="text-center py-4 text-sm text-muted-foreground animate-pulse flex items-center justify-center gap-2">
                     <RefreshCcw className="w-4 h-4 animate-spin" /> Looking for drivers...
                   </div>
                 )}
 
-                {/* Status 1: Driver Terima -> Passenger Bayar Escrow */}
                 {Number(activeRide.status) === 1 && (
                   <Button onClick={handlePayment} disabled={isLoading} className="w-full h-12 bg-yellow-600 hover:bg-yellow-700 rounded-xl shadow-lg">
                     {isLoading ? <Loader2 className="animate-spin mr-2" /> : "💸 Pay to Escrow (Lock ETH)"}
                   </Button>
                 )}
 
-                {/* Status 2: Perjalanan Berjalan */}
                 {Number(activeRide.status) === 2 && (
                   <div className="p-6 bg-blue-500/10 border border-blue-500/20 rounded-xl text-center space-y-3">
                     <Loader2 className="w-10 h-10 text-blue-400 animate-spin mx-auto" />
@@ -183,7 +204,6 @@ export const PassengerPortal = () => {
                   </div>
                 )}
 
-                {/* Status 3: Arrived -> Penumpang Konfirmasi Sampai */}
                 {Number(activeRide.status) === 3 && (
                   <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4">
                     <div className="flex items-center justify-center gap-2 text-green-500 font-bold">
@@ -211,7 +231,6 @@ export const PassengerPortal = () => {
         </Card>
       </div>
 
-      {/* History Section: Riwayat Perjalanan Selesai */}
       <Card className="glass border-border/50 shadow-xl rounded-2xl">
         <CardHeader>
           <CardTitle>Recent Trips</CardTitle>

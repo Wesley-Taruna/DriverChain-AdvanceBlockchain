@@ -26,7 +26,7 @@ export const RideStateProvider = ({ children }: { children: ReactNode }) => {
   const createRide = useCallback(async (pickup: string, destination: string, fare: string) => {
     if (!contract || !account) return
     setIsLoading(true)
-    const txId = addTransaction({ type: "request_ride", status: "pending", message: "Step 3: Creating Ride Request..." })
+    const txId = addTransaction({ type: "request_ride", status: "pending", message: "Creating Ride Request..." })
     try {
       const receipt = await contract.methods.requestRide(pickup, destination).send({ from: account, value: fare })
       updateTransaction(txId, "success", "Ride Requested!", receipt.transactionHash)
@@ -38,7 +38,7 @@ export const RideStateProvider = ({ children }: { children: ReactNode }) => {
   const acceptRide = useCallback(async (id: string) => {
     if (!contract || !account) return
     setIsLoading(true)
-    const txId = addTransaction({ type: "accept_ride", status: "pending", message: "Step 4: Driver Accepting Ride..." })
+    const txId = addTransaction({ type: "accept_ride", status: "pending", message: "Driver Accepting Ride..." })
     try {
       const receipt = await contract.methods.acceptRide(id).send({ from: account })
       updateTransaction(txId, "success", "Ride Accepted!", receipt.transactionHash)
@@ -50,7 +50,7 @@ export const RideStateProvider = ({ children }: { children: ReactNode }) => {
   const fundRide = useCallback(async (id: string, value: string) => {
     if (!contract || !account) return
     setIsLoading(true)
-    const txId = addTransaction({ type: "fund_escrow", status: "pending", message: "Step 5: Funding Escrow..." })
+    const txId = addTransaction({ type: "fund_escrow", status: "pending", message: "Funding Escrow..." })
     try {
       const receipt = await contract.methods.fundRide(id).send({ from: account, value })
       updateTransaction(txId, "success", "Escrow Funded!", receipt.transactionHash)
@@ -74,7 +74,7 @@ export const RideStateProvider = ({ children }: { children: ReactNode }) => {
   const confirmArrival = useCallback(async (id: string) => {
     if (!contract || !account) return
     setIsLoading(true)
-    const txId = addTransaction({ type: "confirm_arrival", status: "pending", message: "Step 7: Confirming & Releasing Funds..." })
+    const txId = addTransaction({ type: "confirm_arrival", status: "pending", message: "Confirming & Releasing Funds..." })
     try {
       const receipt = await contract.methods.confirmArrival(id).send({ from: account })
       updateTransaction(txId, "success", "Payment Released!", receipt.transactionHash)

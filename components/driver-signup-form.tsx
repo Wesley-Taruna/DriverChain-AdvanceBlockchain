@@ -106,7 +106,7 @@ export const DriverSignupForm = ({ onBack }: DriverSignupProps) => {
         <div className="max-w-6xl mx-auto px-8 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <div className="w-10 h-10 rounded-lg overflow-hidden bg-primary/10 flex items-center justify-center border border-primary/20">
-              <Image src="/logo.png" alt="Logo" width={40} height={40} className="object-cover" />
+              <Image src="/DriverChain.png" alt="Logo" width={40} height={40} className="object-cover" />
             </div>
             <h1 className="text-xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent italic">
               DriverChain

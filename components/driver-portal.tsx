@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { useWeb3 } from "@/components/web3-provider"
 import { useToast } from "@/hooks/use-toast"
 import { DriverStatsCards } from "@/components/driver-stats-cards"
-import { AlertCircle, CheckCircle2, Loader2, Navigation, ExternalLink } from "lucide-react"
+import { AlertCircle, CheckCircle2, Loader2, Navigation, ExternalLink, User } from "lucide-react"
 
 export const DriverPortal = () => {
   const { account, contract, web3, isRegistered } = useWeb3()
@@ -22,7 +22,7 @@ export const DriverPortal = () => {
     rating: 5.0,
   })
 
-  // 1. FUNGSI: Menarik data pesanan aktif dari Blockchain
+  // 1. FUNGSI: Menarik data pesanan aktif & Detail Penumpang
   const fetchActiveRides = useCallback(async () => {
     if (!contract || !web3 || !account) return
     try {
@@ -32,14 +32,22 @@ export const DriverPortal = () => {
       
       for (let i = 1; i <= Number(total); i++) {
         const ride = await contract.methods.rides(i).call()
-        // Filter: Tampilkan pesanan baru (Status 0) atau yang sedang dikerjakan driver ini
+        
+        // Filter: Tampilkan pesanan baru (Status 0) atau yang dikerjakan driver ini
         if (Number(ride.status) === 0 || ride.driver.toLowerCase() === account.toLowerCase()) {
-          rides.push(ride)
+          
+          // PENCARIAN SILANG: Ambil Nama Penumpang dari mapping
+          const pData = await contract.methods.passengers(ride.passenger).call()
+          
+          rides.push({ 
+            ...ride, 
+            passengerName: pData.name // Memperkaya data dengan nama asli
+          })
         }
       }
       setActiveRides(rides.reverse())
       
-      // Hitung statistik sederhana (opsional: bisa dari mapping stats di contract)
+      // Hitung statistik
       const completed = rides.filter(r => Number(r.status) === 4 && r.driver.toLowerCase() === account.toLowerCase())
       const totalEarned = completed.reduce((sum, r) => sum + Number(web3.utils.fromWei(r.price, "ether")), 0)
       
@@ -59,7 +67,7 @@ export const DriverPortal = () => {
     if (isRegistered) fetchActiveRides()
   }, [isRegistered, fetchActiveRides])
 
-  // 2. FUNGSI: Menerima Pesanan (Blockchain Transaction)
+  // 2. FUNGSI: Menerima Pesanan
   const handleAcceptRide = async (rideId: string) => {
     if (!contract || !account) return
     setIsPending(true)
@@ -74,7 +82,7 @@ export const DriverPortal = () => {
     }
   }
 
-  // 3. FUNGSI: Menyelesaikan Perjalanan (Status 2 -> 3)
+  // 3. FUNGSI: Menyelesaikan Perjalanan
   const handleCompleteRide = async (rideId: string) => {
     if (!contract || !account) return
     setIsPending(true)
@@ -89,7 +97,6 @@ export const DriverPortal = () => {
     }
   }
 
-  // Tampilan jika wallet belum terhubung (Proteksi Privy)
   if (!account) {
     return (
       <div className="max-w-2xl mx-auto py-10">
@@ -135,9 +142,18 @@ export const DriverPortal = () => {
               activeRides.map((ride, idx) => (
                 <div key={idx} className="p-5 rounded-xl bg-card border border-border/50 hover:border-primary/40 transition-all space-y-4 shadow-sm">
                   <div className="flex justify-between items-start">
-                    <div className="space-y-1">
+                    <div className="space-y-2">
                       <p className="font-bold text-base leading-none">{ride.pickup} → {ride.destination}</p>
-                      <p className="text-xs text-muted-foreground font-mono">ID: {ride.id}</p>
+                      
+                      {/* TAMPILAN NAMA PENUMPANG */}
+                      <div className="flex items-center gap-2 text-primary">
+                        <User className="w-3 h-3" />
+                        <p className="text-xs font-bold uppercase tracking-tight">
+                          Passenger: {ride.passengerName || "Loading..."}
+                        </p>
+                      </div>
+
+                      <p className="text-[10px] text-muted-foreground font-mono">ID: {ride.id}</p>
                     </div>
                     <Badge className="bg-blue-500/10 text-blue-400 border-blue-500/20">
                       {["Requested", "Accepted", "Funded", "Arrived", "Finished"][ride.status]}
@@ -155,7 +171,6 @@ export const DriverPortal = () => {
                     </a>
                   </div>
 
-                  {/* Logika Tombol Sesuai Status Blockchain */}
                   {Number(ride.status) === 0 && (
                     <Button 
                       className="w-full bg-secondary hover:bg-secondary/90 gap-2 shadow-lg"
