@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Biarkan kosong agar Turbopack tidak protes terhadap config webpack di bawah
+  turbopack: {}, 
+  
   typescript: {
     ignoreBuildErrors: true,
   },
@@ -13,7 +16,7 @@ const nextConfig = {
         fs: false,
         net: false,
         tls: false,
-        crypto: false, // atau require.resolve('crypto-browserify')
+        crypto: false,
         stream: false,
         buffer: false,
       };
